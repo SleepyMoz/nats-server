@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -29,6 +30,17 @@ import (
 	"github.com/nats-io/nats-server/v2/logger"
 	"github.com/nats-io/nats.go"
 )
+
+func setProcessFileSizeLimit(t *testing.T, limit uint64) func() {
+	t.Helper()
+	var old syscall.Rlimit
+	require_NoError(t, syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old))
+	signal.Ignore(syscall.SIGXFSZ)
+	require_NoError(t, syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: limit, Max: old.Max}))
+	return func() {
+		_ = syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old)
+	}
+}
 
 func TestSignalToReOpenLogFile(t *testing.T) {
 	logFile := filepath.Join(t.TempDir(), "test.log")

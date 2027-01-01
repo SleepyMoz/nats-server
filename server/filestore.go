@@ -9050,6 +9050,21 @@ func (mb *msgBlock) flushPendingMsgs() error {
 	return err
 }
 
+// flushPendingMsgsWithFsLocked writes out any messages for this message block.
+// fs.mu should be held.
+func (mb *msgBlock) flushPendingMsgsWithFsLocked() error {
+	mb.mu.Lock()
+	fsLostData, err := mb.flushPendingMsgsLocked()
+	fs := mb.fs
+	mb.mu.Unlock()
+
+	// Signals us that we need to rebuild filestore state.
+	if fsLostData != nil && fs != nil {
+		fs.rebuildStateLocked(fsLostData)
+	}
+	return err
+}
+
 // Write function for actual data.
 // mb.mfd should not be nil.
 // Lock should held.
@@ -11060,7 +11075,7 @@ func (fs *fileStore) PurgeEx(subject string, sequence, keep uint64) (purged uint
 		}
 		// Flush any pending. If we change blocks the newMsgBlockForWrite() will flush any pending for us.
 		if lmb := fs.lmb; lmb != nil {
-			if err = lmb.flushPendingMsgs(); err != nil {
+			if err = lmb.flushPendingMsgsWithFsLocked(); err != nil {
 				fs.mu.Unlock()
 				return purged, err
 			}
@@ -11161,7 +11176,7 @@ func (fs *fileStore) purgeLocked(fseq uint64) (purged, bytes uint64, err error) 
 		}
 	}
 	// Close FDs since we'll move the file. We re-enable the FD after the purge is complete.
-	if err := lmb.flushPendingMsgs(); err != nil {
+	if err := lmb.flushPendingMsgsWithFsLocked(); err != nil {
 		return purged, bytes, err
 	}
 	if err := lmb.closeFDs(); err != nil {
@@ -11540,7 +11555,7 @@ SKIP:
 		}
 		// Flush any pending. If we change blocks the newMsgBlockForWrite() will flush any pending for us.
 		if lmb := fs.lmb; lmb != nil {
-			if err = lmb.flushPendingMsgs(); err != nil {
+			if err = lmb.flushPendingMsgsWithFsLocked(); err != nil {
 				return purged, bytes, err
 			}
 		}

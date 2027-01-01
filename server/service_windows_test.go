@@ -24,6 +24,12 @@ import (
 	"golang.org/x/sys/windows/svc"
 )
 
+func setProcessFileSizeLimit(t *testing.T, limit uint64) func() {
+	t.Helper()
+	t.Skip("Requires POSIX file size limits")
+	return nil
+}
+
 // TestWinServiceWrapper reproduces the tests for service,
 // with extra complication for windows API
 func TestWinServiceWrapper(t *testing.T) {

@@ -20300,3 +20300,41 @@ func TestFileStoreLoadLastSeqKVCreateRejectsUnreadableBlock(t *testing.T) {
 	require_True(t, err != nil)
 	require_True(t, s.JetStreamEnabled())
 }
+
+func TestFileStorePurgePartialTombstoneWrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Requires POSIX file size limits")
+	}
+
+	dir := t.TempDir()
+	fs, err := newFileStore(
+		FileStoreConfig{StoreDir: dir},
+		StreamConfig{Name: "TEST", Subjects: []string{"foo.*"}, Storage: FileStorage})
+	require_NoError(t, err)
+
+	for i := range 2000 {
+		_, _, err := fs.StoreMsg(fmt.Sprintf("foo.%d", i%2), nil, make([]byte, 100), 0)
+		require_NoError(t, err)
+	}
+	require_NoError(t, fs.FlushAllPending())
+
+	fi, err := os.Stat(filepath.Join(dir, msgDir, "1.blk"))
+	require_NoError(t, err)
+	restore := setProcessFileSizeLimit(t, uint64(fi.Size())+4096+7)
+	defer restore()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := fs.PurgeEx("foo.1", 0, 0)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		restore()
+		require_Error(t, err)
+		fs.Stop()
+	case <-time.After(10 * time.Second):
+		t.Fatal("PurgeEx did not return in 10s")
+	}
+}
